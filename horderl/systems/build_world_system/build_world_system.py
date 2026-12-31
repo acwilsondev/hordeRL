@@ -12,6 +12,7 @@ from horderl.systems.build_world_system.place_trees import place_trees
 from horderl.systems.build_world_system.set_world_params import (
     set_world_params,
 )
+from horderl.systems.start_game_system import place_starting_characters
 
 
 def run(scene: GameScene) -> None:
@@ -25,6 +26,7 @@ def run(scene: GameScene) -> None:
 
     Side effects:
         - Adds entities/components for terrain, NPCs, and player.
+        - Positions the player and peasants in the finished town.
         - Removes the WorldbuildingControl component once complete.
         - Logs worldbuilding progress.
     """
@@ -52,6 +54,7 @@ def run(scene: GameScene) -> None:
         place_trees(scene)
         place_rocks(scene)
         place_flowers(scene)
+        place_starting_characters(scene)
         scene.cm.delete_component(worldbuilding_control)
         logger.info("world build complete")
         return
