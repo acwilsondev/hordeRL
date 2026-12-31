@@ -25,6 +25,7 @@ from horderl.components.season_reset_listeners.save_on_season import (
     SaveOnSeasonReset,
 )
 from horderl.components.serialization.save_game import SaveGame
+from horderl.components.tags.road_marker import RoadMarker
 from horderl.components.tags.tag import Tag, TagType
 from horderl.components.tags.town_center_flag import TownCenterFlag
 
@@ -44,12 +45,24 @@ def run(scene: GameScene) -> None:
     if not scene.cm.get(StartGame):
         return
 
+    place_starting_characters(scene)
+    for listener in scene.cm.get(SaveOnSeasonReset):
+        _autosave(scene, listener)
+
+
+def place_starting_characters(scene: GameScene) -> None:
+    """Position the player and peasants once the town and farms exist.
+
+    Args:
+        scene: Game scene containing the town center and movement listeners.
+
+    Side Effects:
+        Updates character coordinates and the peasants' initial behavior.
+    """
     for _listener in scene.cm.get(MovePeasantsOut):
         _move_peasants_out(scene)
     for listener in scene.cm.get(MovePlayerToTownCenter):
         _move_player_to_town_center(scene, listener)
-    for listener in scene.cm.get(SaveOnSeasonReset):
-        _autosave(scene, listener)
 
 
 def _move_peasants_out(scene: GameScene) -> None:
@@ -62,15 +75,24 @@ def _move_peasants_out(scene: GameScene) -> None:
             project=lambda x: x.entity,
             query=lambda x: x.farmer == peasant.entity,
         )
-        target = choice(farm_plots)
-        coords = scene.cm.get_one(Coordinates, entity=target)
         peasant_coords = scene.cm.get_one(Coordinates, entity=peasant.entity)
+        actor = scene.cm.get_one(PeasantActor, entity=peasant.entity)
+        if farm_plots:
+            coords = scene.cm.get_one(Coordinates, entity=choice(farm_plots))
+            actor.state = PeasantActor.State.FARMING
+        else:
+            # A house can fit even when there is no room for a field.
+            roads = (
+                scene.cm.get_one(Coordinates, entity=road.entity)
+                for road in scene.cm.get(RoadMarker)
+            )
+            coords = min(roads, key=peasant_coords.distance_from, default=None)
+            if coords is None:
+                continue
+            actor.state = PeasantActor.State.WANDERING
 
         peasant_coords.x = coords.x
         peasant_coords.y = coords.y
-
-        actor = scene.cm.get_one(PeasantActor, entity=peasant.entity)
-        actor.state = PeasantActor.State.FARMING
 
 
 def _move_player_to_town_center(
