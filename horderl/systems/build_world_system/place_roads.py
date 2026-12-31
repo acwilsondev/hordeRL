@@ -3,7 +3,11 @@ from typing import List
 
 from engine import core
 from engine.components import Coordinates
-from engine.utilities import get_3_by_3_box, get_3_by_3_square
+from engine.utilities import (
+    distance_squared,
+    get_3_by_3_box,
+    get_3_by_3_square,
+)
 from horderl.components.house_structure import HouseStructure
 from horderl.components.tags.town_center_flag import TownCenterFlag
 
@@ -28,23 +32,44 @@ def place_roads(scene):
 
 
 def _add_town_center(house_coords, scene):
-    # Identify the town center by averaging the coords
-    avg_x, avg_y = _get_town_center(house_coords, scene)
-    for coord in list(get_3_by_3_box(avg_x, avg_y)):
-        scene.cm.add(*make_road(coord[0], coord[1])[1])
-    town_center = make_road(avg_x, avg_y)
+    occupied = {c.position for c in scene.cm.get(Coordinates)}
+    x, y = _get_town_center(house_coords, scene.config, occupied)
+    for point in get_3_by_3_box(x, y):
+        if point not in occupied:
+            scene.cm.add(*make_road(*point)[1])
+    town_center = make_road(x, y)
     town_center[1].append(TownCenterFlag(entity=town_center[0]))
     scene.cm.add(*town_center[1])
 
 
-def _get_town_center(house_coords, scene):
+def _get_town_center(house_coords, config, occupied):
     avg_x = int(sum(c.x for c in house_coords) / len(house_coords))
     avg_y = int(sum(c.y for c in house_coords) / len(house_coords))
-    all_coords = set(scene.cm.get(Coordinates, project=lambda c: (c.x, c.y)))
-    while not get_3_by_3_square(avg_x, avg_y).isdisjoint(all_coords):
-        avg_x += random.randint(-2, 2)
-        avg_y += random.randint(-2, 2)
-    return avg_x, avg_y
+    x, y = avg_x, avg_y
+    for _ in range(100):
+        if not (
+            0 < x < config.map_width - 1 and 0 < y < config.map_height - 1
+        ):
+            break
+        if get_3_by_3_square(x, y).isdisjoint(occupied):
+            return x, y
+        x += random.randint(-2, 2)
+        y += random.randint(-2, 2)
+
+    # If the search leaves the map, prefer a clear square near the houses.
+    candidates = (
+        (x, y)
+        for x in range(1, config.map_width - 1)
+        for y in range(1, config.map_height - 1)
+        if (x, y) not in occupied
+    )
+    return min(
+        candidates,
+        key=lambda p: (
+            len(get_3_by_3_box(*p) & occupied),
+            distance_squared(*p, avg_x, avg_y),
+        ),
+    )
 
 
 def _connect_houses_to_road(house_coords, scene):
